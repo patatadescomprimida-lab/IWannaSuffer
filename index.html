@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>I Wanna Cry</title>
+<style>
+html,body{
+  margin:0;
+  padding:0;
+  background:#111;
+  color:white;
+  font-family:monospace;
+  overflow:hidden;
+}
+#ui{
+  position:fixed;
+  top:10px;
+  left:10px;
+  z-index:10;
+}
+canvas{display:block;}
+</style>
+</head>
+<body>
+
+<script>
+if (window.name === "IWANNA_CRY_WIN") {
+  document.body.innerHTML="";
+  const d=document.createElement("div");
+  d.style.cssText="position:fixed;inset:0;background:black;display:flex;align-items:center;justify-content:center;font-size:48px;color:#0f0;font-family:monospace;";
+  d.textContent='codigo "8616"';
+  document.body.appendChild(d);
+}
+</script>
+
+<div id="ui">
+⏱ <span id="time">0.0</span>s<br>
+☠ <span id="deaths">0</span><br>
+📏 <span id="height">0</span> / <span id="maxHeight">0</span>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+/* RNG DETERMINISTA */
+let SEED=8616;
+function rand(){SEED=(SEED*48271)%2147483647;return SEED/2147483647;}
+
+/* AUDIO */
+const audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+let musicStarted=false;
+addEventListener("keydown",()=>{
+  if(musicStarted)return;
+  musicStarted=true;
+  const o=audioCtx.createOscillator();
+  const g=audioCtx.createGain();
+  o.type="square"; o.frequency.value=170; g.gain.value=0.04;
+  o.connect(g).connect(audioCtx.destination); o.start();
+  setInterval(()=>o.frequency.value=150+rand()*70,400);
+});
+
+/* CANVAS */
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+function resize(){canvas.width=innerWidth;canvas.height=innerHeight;}
+resize(); addEventListener("resize",resize);
+
+/* GAME */
+let deaths=0,startTime=performance.now(),won=false,admin=false;
+const gravity=0.65,jumpPower=13.5,COYOTE_MAX=6;
+let coyote=0;
+
+const worldHeight=5200;
+document.getElementById("maxHeight").textContent=worldHeight;
+const centerX=400;
+
+/* PLATAFORMAS */
+const platforms=[];
+const GAP=80;
+platforms.push({x:centerX-120,y:worldHeight-100,w:240,h:14});
+let y=worldHeight-180;
+while(y>420){
+  const w=140+Math.floor(rand()*40);
+  const off=Math.floor(rand()*160)-80;
+  platforms.push({x:centerX-w/2+off,y,w,h:12});
+  y-=GAP;
+}
+
+/* BLOQUES ROJOS MÓVILES */
+const movingSpikes=[];
+for(let i=0;i<24;i++){
+  const mode=i%3;
+  movingSpikes.push({
+    x:centerX-150+(i%3)*150,
+    y:worldHeight-600-(i*180),
+    w:26,h:26,
+    dx:mode===1?0:1,
+    dy:mode===0?0:1,
+    range:mode===1?90:130,
+    bx:0,by:0
+  });
+}
+movingSpikes.forEach(m=>{m.bx=m.x;m.by=m.y});
+
+/* FINAL */
+const finalPlatform={x:centerX-100,y:420,w:200,h:14};
+const goal={x:centerX-20,y:finalPlatform.y-32,w:40,h:32};
+
+/* PLAYER */
+let spawnX=centerX;
+let spawnY=platforms[0].y-20;
+const player={x:spawnX,y:spawnY,w:20,h:20,vx:0,vy:0,onGround:false};
+
+const keys={};
+addEventListener("keydown",e=>keys[e.key]=true);
+addEventListener("keyup",e=>keys[e.key]=false);
+
+/* KONAMI + DESACTIVAR ADMIN */
+const konami=["ArrowUp","ArrowUp","ArrowDown","ArrowDown","ArrowLeft","ArrowRight","ArrowLeft","ArrowRight","b","a","Enter"];
+let kIndex=0;
+addEventListener("keydown",e=>{
+  if(e.key==="x"||e.key==="X") admin=false;
+  if(e.key===konami[kIndex]){
+    kIndex++;
+    if(kIndex===konami.length) admin=true;
+  }else kIndex=0;
+});
+
+/* CHECKPOINT POR TEXTO */
+let buffer="";
+addEventListener("keydown",e=>{
+  if(e.key.length===1){
+    buffer=(buffer+e.key.toLowerCase()).slice(-10);
+    if(buffer==="checkpoint"){
+      spawnX=player.x;
+      spawnY=player.y;
+      buffer="";
+    }
+  }
+});
+
+function rect(a,b){
+  return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+}
+function die(){
+  deaths++;
+  document.getElementById("deaths").textContent=deaths;
+  player.x=spawnX;player.y=spawnY;player.vx=0;player.vy=0;
+}
+
+function loop(){
+  if(won)return;
+  document.getElementById("time").textContent=((performance.now()-startTime)/1000).toFixed(1);
+  document.getElementById("height").textContent=Math.max(0,Math.floor(worldHeight-player.y));
+
+  if(keys["ArrowLeft"])player.vx=-3.2;
+  else if(keys["ArrowRight"])player.vx=3.2;
+  else player.vx*=0.85;
+
+  if(admin){
+    if(keys[" "])player.vy=-6;
+  }else if((keys[" "]||keys["ArrowUp"])&&(player.onGround||coyote>0)){
+    player.vy=-jumpPower;coyote=0;
+  }
+
+  player.vy+=gravity;
+  player.x+=player.vx;
+  player.y+=player.vy;
+  player.onGround=false;
+
+  for(const p of platforms.concat([finalPlatform])){
+    if(player.vy>0&&player.y+player.h<=p.y+player.vy&&rect(player,p)){
+      player.y=p.y-player.h;player.vy=0;player.onGround=true;
+    }
+    if(player.vy<0&&player.y>=p.y+p.h&&player.y+player.vy<=p.y+p.h&&player.x+player.w>p.x&&player.x<p.x+p.w){
+      player.y=p.y+p.h;player.vy=0;
+    }
+  }
+
+  if(player.onGround)coyote=COYOTE_MAX; else coyote--;
+
+  movingSpikes.forEach(m=>{
+    m.x+=m.dx;m.y+=m.dy;
+    if(Math.abs(m.x-m.bx)>m.range)m.dx*=-1;
+    if(Math.abs(m.y-m.by)>m.range)m.dy*=-1;
+    if(rect(player,m))die();
+  });
+
+  if(player.y>worldHeight+300)die();
+
+  if(rect(player,goal)){
+    won=true;
+    window.name="IWANNA_CRY_WIN";
+    ctx.fillStyle="black";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    setTimeout(()=>location.reload(),1200);
+  }
+
+  const camY=Math.max(0,player.y-canvas.height/2);
+  ctx.fillStyle="#222";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.save();ctx.translate(0,-camY);
+
+  ctx.fillStyle="#ff0";
+  platforms.forEach(p=>ctx.fillRect(p.x,p.y,p.w,p.h));
+  ctx.fillRect(finalPlatform.x,finalPlatform.y,finalPlatform.w,finalPlatform.h);
+
+  ctx.fillStyle="#f00";
+  movingSpikes.forEach(m=>ctx.fillRect(m.x,m.y,m.w,m.h));
+
+  ctx.fillStyle="#00f";ctx.fillRect(goal.x,goal.y,goal.w,goal.h);
+  ctx.fillStyle="#0f0";ctx.fillRect(player.x,player.y,player.w,player.h);
+
+  ctx.restore();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
